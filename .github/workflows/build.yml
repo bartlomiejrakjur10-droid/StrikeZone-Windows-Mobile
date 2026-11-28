@@ -1,0 +1,40 @@
+name: Build Strike Zone (Windows 10 / Mobile)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ARM, x86, x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Create self-signed certificate
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=StrikeZone" -KeyUsage DigitalSignature -FriendlyName "StrikeZone" -CertStoreLocation "Cert:\CurrentUser\My" -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          $pass = ConvertTo-SecureString -String "strikezone" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath "$env:GITHUB_WORKSPACE\StrikeZone_Key.pfx" -Password $pass
+          Export-Certificate -Cert $cert -FilePath "$env:GITHUB_WORKSPACE\StrikeZone.cer"
+
+      - name: Restore and build
+        shell: pwsh
+        run: |
+          msbuild StrikeZone.csproj /restore /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxPackageDir="$env:GITHUB_WORKSPACE\out\" /p:PackageCertificateKeyFile="$env:GITHUB_WORKSPACE\StrikeZone_Key.pfx" /p:PackageCertificatePassword=strikezone /p:AppxPackageSigningEnabled=true
+
+      - name: Collect certificate
+        shell: pwsh
+        run: Copy-Item "$env:GITHUB_WORKSPACE\StrikeZone.cer" "$env:GITHUB_WORKSPACE\out\StrikeZone.cer"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StrikeZone-${{ matrix.platform }}
+          path: out/**
